@@ -1,0 +1,22 @@
+{
+  "name": "kipris-plus-mcp",
+  "version": "0.1.0",
+  "description": "Remote MCP server for KIPRIS Plus Open API (Korean patents)",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/node-server.js",
+    "test": "node test/mock-test.js",
+    "dev:worker": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "unpdf": "3.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.1"
+  }
+}

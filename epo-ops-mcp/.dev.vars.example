@@ -1,0 +1,3 @@
+OPS_CONSUMER_KEY=여기에_컨슈머_키
+OPS_CONSUMER_SECRET=여기에_컨슈머_시크릿
+MCP_ACCESS_TOKEN=길고_무작위인_문자열

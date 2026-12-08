@@ -1,0 +1,8 @@
+name = "epo-ops-mcp"
+main = "src/worker.js"
+compatibility_date = "2025-11-01"
+
+# Secrets (set with `npx wrangler secret put <NAME>`, never commit them):
+#   OPS_CONSUMER_KEY     - EPO OPS consumer key
+#   OPS_CONSUMER_SECRET  - EPO OPS consumer secret
+#   MCP_ACCESS_TOKEN     - long random string; the connector URL becomes https://<worker>/mcp/<MCP_ACCESS_TOKEN>

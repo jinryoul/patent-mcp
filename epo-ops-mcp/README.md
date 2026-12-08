@@ -1,0 +1,115 @@
+# EPO OPS 특허검색 MCP 서버
+
+EPO Open Patent Services(OPS) v3.2로 전 세계 특허문헌(EP·WO·US·JP·CN·KR 등)을 검색·조회하는 **원격 MCP 서버**입니다.
+Claude의 커스텀 커넥터로 등록해 선행기술조사에서 Espacenet·일본 문헌 검색에 씁니다.
+
+- 의존성 없음(순수 JavaScript). 같은 코드가 Cloudflare Workers와 Node 18+(Docker 포함)에서 돌아갑니다.
+- MCP Streamable HTTP(무상태, JSON 응답). 주소: `/mcp/<접속토큰>`
+- OPS 키는 환경변수로만 받습니다. 코드나 채팅에 넣지 마세요.
+
+## 제공 도구
+
+| 도구 | 하는 일 |
+|---|---|
+| `ops_search` | CQL 검색. 키워드(`keywords_all`/`keywords_any`), IPC, CPC, 출원인, 국가, 공개일 조건(`published_before` 등)을 주면 CQL을 자동 생성. `cql`로 직접 입력도 가능. 결과별 명칭·출원인·공개일·분류·초록 일부 포함 |
+| `ops_biblio` | 서지(공개일, 출원번호·출원일, 우선권, 출원인, 발명자, IPC/CPC, 명칭)와 초록, 심사 인용문헌. 최대 10건 일괄 |
+| `ops_fulltext` | 청구항 또는 상세한 설명 본문 (EP·WO 등 일부 국가만. JP·US·KR 본문은 OPS에 대개 없음) |
+| `ops_family` | INPADOC 패밀리 구성원(국가별 공개번호·공개일·출원번호) |
+| `ops_convert_number` | 번호 형식 변환(original ↔ docdb ↔ epodoc). 일본 번호 정규화에 유용 |
+| `ops_raw` | 기타 OPS 읽기 요청(법적상태 `legal/`, `equivalents` 등) |
+| `ops_status` | 키 설정·토큰 발급 여부, 제한 상태(throttling), 주간 사용량 |
+
+### 검색 예
+
+```
+ops_search {
+  "keywords_all": "battery separator ceramic",
+  "cpc": ["H01M50/409"],
+  "countries": ["JP"],
+  "published_before": "2023-03-15"
+}
+→ CQL: ta all "battery separator ceramic" and cpc=H01M50/409 and pn=JP and pd<20230315
+```
+
+- `published_before`는 해당일 **미포함**(기준일 이전), `published_on_or_before`는 당일 포함입니다.
+- OPS의 `pd`는 문헌의 최초 공개일 기준입니다. 보고서에 쓸 공개일은 `ops_biblio`로 실제 문헌에서 다시 확인하세요.
+- 일본 문헌도 영문 초록(PAJ 등)이 색인되어 있어 영문 키워드로 검색됩니다.
+
+## 내장 처리
+
+- **토큰**: OAuth2 client credentials(`/3.2/auth/accesstoken`)로 발급, 만료 1분 전 갱신, 만료·무효 응답을 받으면 한 번 재발급 후 재시도.
+- **사용량 제한**: 응답 헤더 `X-Throttling-Control`을 읽어 서비스별 상태가 yellow/red/black이면 다음 요청 전 대기. 403 RobotDetected·429·503이면 `Retry-After` 또는 지수 백오프로 최대 3회 재시도. 주간 한도 초과는 즉시 알림.
+- 각 도구 결과 끝에 `_opsUsage`(제한 상태, 주간 사용 MB)를 붙여 줍니다. 무료 한도는 주당 4GB입니다.
+
+---
+
+## 1. OPS 키 발급
+
+1. https://developers.epo.org 에서 **Register** → OPS 전용 계정 생성(다른 EPO 계정과 별개). 무료 사용이면 대금 정보는 비워 둡니다.
+2. 메일로 활성화 후 로그인 → **My Apps** → 앱 추가.
+3. 앱의 **Consumer Key**와 **Consumer Secret**을 확인합니다. 이 두 값은 아래 배포 단계에서 비밀값으로만 넣습니다.
+
+## 2. 배포: Cloudflare Workers (권장, 무료)
+
+필요한 것: Cloudflare 무료 계정, PC에 Node.js 18 이상.
+
+```bash
+# 이 폴더(epo-ops-mcp)에서
+npx wrangler login                 # 브라우저에서 Cloudflare 로그인
+npx wrangler deploy                # 배포. 끝에 https://epo-ops-mcp.<내계정>.workers.dev 주소가 나옴
+
+# 비밀값 3개 등록 (값은 프롬프트에 붙여넣기. 화면·파일에 남지 않음)
+npx wrangler secret put OPS_CONSUMER_KEY
+npx wrangler secret put OPS_CONSUMER_SECRET
+npx wrangler secret put MCP_ACCESS_TOKEN
+```
+
+`MCP_ACCESS_TOKEN`은 커넥터 주소를 아는 사람만 쓸 수 있게 하는 긴 무작위 문자열입니다. 아래 명령으로 만들 수 있습니다.
+
+```bash
+node -e "console.log(crypto.randomUUID().replace(/-/g,'') + crypto.randomUUID().replace(/-/g,''))"
+```
+
+확인: 브라우저에서 `https://epo-ops-mcp.<내계정>.workers.dev/health` → `"opsCredentialsConfigured": true`
+
+## 3. Claude에 커스텀 커넥터로 등록
+
+1. claude.ai → **Customize > Connectors** → **Add custom connector**
+   (Team/Enterprise는 소유자가 **Organization settings > Connectors**에서 추가)
+2. 이름: `EPO OPS`
+3. URL: `https://epo-ops-mcp.<내계정>.workers.dev/mcp/<MCP_ACCESS_TOKEN 값>`
+4. 인증: OAuth 정보는 비워 둡니다(**No sign-in**).
+   - 대화상자에 **Request headers**가 보이면, URL을 `.../mcp`로 하고 헤더 `authorization` = `Bearer <MCP_ACCESS_TOKEN 값>`으로 넣는 방식도 됩니다.
+5. **Add** → 대화에서 + 버튼 > Connectors로 켜고, "ops_status 실행해줘"로 연결을 확인합니다.
+
+Claude Code에서 쓰려면:
+
+```bash
+claude mcp add --transport http epo-ops https://epo-ops-mcp.<내계정>.workers.dev/mcp/<MCP_ACCESS_TOKEN 값>
+```
+
+## 다른 배포 방법
+
+**Docker(Render, Google Cloud Run, Fly.io 등)**: 이 폴더의 `Dockerfile`을 그대로 씁니다. 서비스 환경변수에 `OPS_CONSUMER_KEY`, `OPS_CONSUMER_SECRET`, `MCP_ACCESS_TOKEN`을 비밀값으로 넣고, 포트는 `PORT`(기본 8080)를 따릅니다. 무료 등급이 잠드는 서비스는 첫 호출이 느려 실패할 수 있습니다.
+
+**내 PC에서 실행**:
+
+```bash
+OPS_CONSUMER_KEY=... OPS_CONSUMER_SECRET=... MCP_ACCESS_TOKEN=... npm start   # http://localhost:8787/mcp/<토큰>
+```
+
+claude.ai 커넥터로 쓰려면 Cloudflare Tunnel 등으로 공개 HTTPS 주소가 필요합니다. Claude Code에서는 localhost 주소를 바로 쓸 수 있습니다.
+
+## 개발·테스트
+
+```bash
+npm test          # 가짜 OPS 서버로 전 도구 종단 테스트 (키·네트워크 불필요)
+npx wrangler dev  # Workers 런타임으로 로컬 실행 (.dev.vars.example을 .dev.vars로 복사해 값 입력)
+```
+
+## 한계
+
+- 본문(청구항·설명)은 OPS가 제공하는 국가만 됩니다. JP·US·KR은 서지·초록·패밀리까지만 받고, 본문은 패밀리의 EP/WO 문헌이나 원문 사이트에서 확인하세요.
+- 검색은 한 번에 100건, 전체 2000위까지입니다(OPS 제한).
+- 비특허문헌은 OPS 검색 대상이 아닙니다(심사 인용문헌 목록의 NPL 표시는 `ops_biblio`에 나옴).
+- 실제 OPS 응답으로는 아직 시험하지 않았습니다(작성 환경에서 ops.epo.org 접속 불가). 응답 구조는 OPS 3.2 JSON 형식에 맞춘 가짜 응답으로 검증했습니다. 키 발급 후 `ops_status`와 검색 한 번으로 확인하세요.
