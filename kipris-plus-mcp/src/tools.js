@@ -26,6 +26,31 @@ function toYmd(d, name) {
   if (!m) throw new KiprisError(`${name} 날짜 형식은 YYYY-MM-DD 입니다: ${d}`, "BAD_DATE");
   return `${m[1]}${m[2]}${m[3]}`;
 }
+// KIPRIS Plus rejects a range starting 19000101 (INVALID_REQUEST_PARAMETER, checked live 2026-12-08;
+// 20000101 works). The earliest accepted start is not documented, so open-ended ranges try these in turn
+// and remember the first one that works for this instance.
+const OPEN_START_CANDIDATES = ["19700101", "19800101", "19900101", "20000101"];
+let openStartIndex = 0;
+const todayYmd = () => new Date().toISOString().slice(0, 10).replace(/-/g, "");
+// Open end: a year ahead of today, so it stays a plausible date.
+const openEnd = () => String(Number(todayYmd().slice(0, 4)) + 1) + "1231";
+
+// Call getAdvancedSearch; when the range start was filled in by us and KIPRIS rejects it, retry later starts.
+async function advancedSearch(kp, params, usesOpenStart) {
+  if (!usesOpenStart) return { ...(await kp.call("kipo", PAT, "getAdvancedSearch", params)), params };
+  for (let i = openStartIndex; ; i++) {
+    const start = OPEN_START_CANDIDATES[i];
+    const p = Object.fromEntries(Object.entries(params).map(([k, v]) => [k, typeof v === "string" ? v.replace("{START}", start) : v]));
+    try {
+      const r = await kp.call("kipo", PAT, "getAdvancedSearch", p);
+      openStartIndex = i;
+      return { ...r, params: p };
+    } catch (err) {
+      if (err.code !== "INVALID_REQUEST_PARAMETER_ERROR" || i + 1 >= OPEN_START_CANDIDATES.length) throw err;
+    }
+  }
+}
+
 function shiftDay(ymd, delta) {
   const dt = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8)));
   dt.setUTCDate(dt.getUTCDate() + delta);
@@ -298,8 +323,8 @@ async function search(kp, a) {
   if (a.applicant) base.applicant = a.applicant;
   if (a.inventor) base.inventors = a.inventor;
   if (a.application_date_from || a.application_date_to) {
-    const f = a.application_date_from ? toYmd(a.application_date_from, "application_date_from") : "19000101";
-    const t = a.application_date_to ? toYmd(a.application_date_to, "application_date_to") : "29991231";
+    const f = a.application_date_from ? toYmd(a.application_date_from, "application_date_from") : "{START}";
+    const t = a.application_date_to ? toYmd(a.application_date_to, "application_date_to") : openEnd();
     base.applicationDate = `${f}~${t}`;
   }
   if (!Object.keys(base).length) throw new KiprisError("검색 조건이 없습니다. word, title, abstract, claims, ipc, applicant 중 하나 이상을 주세요.", "EMPTY_QUERY");
@@ -321,7 +346,7 @@ async function search(kp, a) {
   }
   const lower = a.published_after ? shiftDay(toYmd(a.published_after, "published_after"), 1) : null;
   const dated = Boolean(upper || lower);
-  const range = `${lower || "19000101"}~${upper || "29991231"}`;
+  const range = `${lower || "{START}"}~${upper || openEnd()}`;
   const basis = a.date_basis || "either";
   const variants = !dated ? [{}] : basis === "open" ? [{ openDate: range }] : basis === "publication" ? [{ publicationDate: range }] : [{ openDate: range }, { publicationDate: range }];
 
@@ -329,8 +354,9 @@ async function search(kp, a) {
   const byApp = new Map();
   const queries = [];
   for (const v of variants) {
-    const params = { ...base, ...v };
-    const { root, noData } = await kp.call("kipo", PAT, "getAdvancedSearch", params);
+    const wanted = { ...base, ...v };
+    const usesOpenStart = Object.values(wanted).some((x) => typeof x === "string" && x.includes("{START}"));
+    const { root, noData, params } = await advancedSearch(kp, wanted, usesOpenStart);
     const total = noData ? 0 : Number(childText(findFirst(root, "count"), "totalCount") || childText(root, "totalCount") || 0);
     const items = noData ? [] : findAll(root, "item").map((n) => searchItem(n, abstractChars));
     queries.push({ params: Object.fromEntries(Object.entries(params).filter(([k]) => !["numOfRows", "pageNo"].includes(k))), totalCount: total, returned: items.length });
@@ -357,7 +383,7 @@ async function search(kp, a) {
     page: base.pageNo,
     rows,
     returned: results.length,
-    ...(dated ? { dateWindow: { from: fmtDate(lower || "19000101"), to: fmtDate(upper || "29991231"), basis }, droppedOutsideWindow: dropped } : {}),
+    ...(dated ? { dateWindow: { from: lower ? fmtDate(lower) : "(제한 없음)", to: upper ? fmtDate(upper) : "(제한 없음)", basis }, droppedOutsideWindow: dropped } : {}),
     results,
   };
 }

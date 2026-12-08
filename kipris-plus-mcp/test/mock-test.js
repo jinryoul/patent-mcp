@@ -76,6 +76,11 @@ const mock = http.createServer((req, res) => {
   const app = p.get("applicationNumber");
   switch (op) {
     case "patUtiModInfoSearchSevice/getAdvancedSearch": {
+      // Like the real API, refuse very early range starts (real cutoff unknown; mock uses 19800101).
+      for (const k of ["openDate", "publicationDate", "applicationDate"]) {
+        const v = p.get(k);
+        if (v && v.includes("~") && v.split("~")[0] < "19800101") return send(err("10", "INVALID_REQUEST_PARAMETER_ERROR"));
+      }
       if (p.get("openNumber") === "1020230012345") return send(ok(`<items>${item(SEARCH_ITEMS.open[0])}</items><count><numOfRows>5</numOfRows><pageNo>1</pageNo><totalCount>1</totalCount></count>`));
       if (p.get("registerNumber")) return send(ok(`<items/><count><totalCount>0</totalCount></count>`));
       if (p.get("word") === "고장") {
@@ -163,11 +168,13 @@ test("search with cutoff (either basis) merges, dedupes and drops same-day", asy
   state.requests = [];
   const r = await tool("kplus_search", { word: "분리막*세라믹", ipc: "H01M", published_before: "2023-03-15" });
   const calls = state.requests.filter((u) => u.includes("getAdvancedSearch"));
-  assert.equal(calls.length, 2);
-  const q1 = new URL(calls[0], "http://x").searchParams;
-  const q2 = new URL(calls[1], "http://x").searchParams;
-  assert.equal(q1.get("openDate"), "19000101~20230314");
-  assert.equal(q2.get("publicationDate"), "19000101~20230314");
+  // First call tries the 19700101 start, is refused, and is retried from 19800101 (then remembered).
+  assert.equal(calls.length, 3);
+  assert.equal(new URL(calls[0], "http://x").searchParams.get("openDate"), "19700101~20230314");
+  const q1 = new URL(calls[1], "http://x").searchParams;
+  const q2 = new URL(calls[2], "http://x").searchParams;
+  assert.equal(q1.get("openDate"), "19800101~20230314");
+  assert.equal(q2.get("publicationDate"), "19800101~20230314");
   assert.equal(q1.get("word"), "분리막*세라믹");
   assert.equal(q1.get("ipcNumber"), "H01M");
   assert.equal(r.returned, 2);
@@ -184,14 +191,15 @@ test("search with cutoff (either basis) merges, dedupes and drops same-day", asy
   const early = r.results[1];
   assert.equal(early.firstPublicDate, "2020-10-05");
   assert.equal(early.links.registration, "https://patents.google.com/patent/KR102123456B1/ko");
-  assert.equal(r._kiprisCalls.calls, 2);
+  assert.equal(r._kiprisCalls.calls, 3);
+  assert.equal(r.dateWindow.from, "(제한 없음)");
 });
 
 test("search open-basis only makes one call; empty query is an error", async () => {
   state.requests = [];
   const r = await tool("kplus_search", { title: "분리막", published_on_or_before: "2023-03-15", date_basis: "open" });
   assert.equal(state.requests.length, 1);
-  assert.equal(new URL(state.requests[0], "http://x").searchParams.get("openDate"), "19000101~20230315");
+  assert.equal(new URL(state.requests[0], "http://x").searchParams.get("openDate"), "19800101~20230315");
   assert.equal(r.returned, 2); // same-day item kept when the day itself is included
   const e = await tool("kplus_search", { published_before: "2023-03-15" });
   assert.match(e.error, /검색 조건이 없습니다/);
