@@ -4,8 +4,9 @@ KIPRIS Plus Open API(plus.kipris.or.kr)로 한국 특허·실용신안을 검색
 EPO OPS MCP(`../epo-ops-mcp`)와 같은 구조입니다. Claude의 커스텀 커넥터로 등록해 선행기술조사의 한국 문헌 검색, 출원명세서 수집, 심사 이력 확인에 씁니다.
 
 - 같은 코드가 Cloudflare Workers와 Node 20+(Docker 포함)에서 돌아갑니다. 의존성은 PDF 텍스트 추출용 `unpdf` 하나입니다.
-- MCP Streamable HTTP(무상태, JSON 응답). 주소: `/mcp/<접속토큰>`
-- KIPRIS Plus 키는 서버 비밀값으로만 받습니다. 코드나 채팅에 넣지 마세요.
+- MCP Streamable HTTP(무상태, JSON 응답). 주소: `/mcp` (본인 키) 또는 `/mcp/<접속토큰>` (서버 키)
+- **각자 키 가져오기**: 사용자는 서버를 따로 만들 필요 없이, 커넥터에 본인 KIPRIS Plus 키를 붙여 이 서버를 같이 씁니다. 호출량은 각자의 키에서 차감되고, 서버는 키를 저장하거나 기록하지 않습니다. → [사용자용 등록 방법](#사용자용-본인-키로-커넥터-등록하기)
+- 운영자 키(서버 비밀값 `KIPRIS_API_KEY`)는 접속토큰을 아는 사람만 씁니다. 키는 코드나 채팅에 넣지 마세요.
 
 ## 제공 도구
 
@@ -98,7 +99,43 @@ node -e "console.log(crypto.randomUUID().replace(/-/g,'') + crypto.randomUUID().
 
 한글 PDF용 CMap(KSC·UniKS·Adobe-Korea1)은 `src/cmaps-ko.js`에 들어 있어 외부 접속 없이 해석합니다. 스캔 이미지로만 된 옛 공보는 텍스트가 나오지 않으며, 도구가 그렇다고 알려 줍니다.
 
-## 3. Claude에 커스텀 커넥터로 등록
+## 사용자용: 본인 키로 커넥터 등록하기
+
+필요한 것은 **본인 KIPRIS Plus 키**(아래 1번 참고)와 운영자가 알려 준 **서버 주소**(예: `https://kipris-plus-mcp.<운영자계정>.workers.dev`)뿐입니다. Cloudflare 가입이나 설치는 필요 없습니다.
+
+**방법 A. 헤더로 보내기 (권장)**
+1. claude.ai → **Customize > Connectors** → **Add custom connector**
+2. 이름: `KIPRIS Plus`, URL: `https://<서버 주소>/mcp`
+3. 헤더 추가(Request headers, 대화상자에 보이는 경우): 이름 `X-KIPRIS-Key`, 값 `본인 키`
+4. 인증(OAuth)은 비워 두고 **Add**
+
+**방법 B. 주소 끝에 붙이기 (헤더 칸이 없을 때)**
+- URL: `https://<서버 주소>/mcp?kipris_key=본인키`
+- 키에 `+`, `/`, `=`가 있어도 그대로 붙이면 됩니다. 다만 주소에 넣은 키는 브라우저 기록·서버 접속 로그 등에 남을 수 있으니, 가능하면 방법 A를 쓰세요.
+
+Claude Code에서:
+
+```bash
+claude mcp add --transport http kipris-plus https://<서버 주소>/mcp --header "X-KIPRIS-Key: 본인키"
+```
+
+확인: "kplus_status를 test_number <알고 있는 출원번호>로 실행해줘" → `keySource: 요청에 담긴 본인 키`, `testCall: 성공: …`
+
+### 운영자 설정 (선택)
+
+Worker의 Settings > Variables and Secrets에 일반 변수(Text)로 넣습니다.
+
+| 변수 | 기본값 | 뜻 |
+|---|---|---|
+| `USER_KEYS` | `open` | `open`: 본인 키를 보낸 요청은 접속토큰 없이 허용. `token`: 본인 키도 접속토큰이 있어야 허용(아는 사람끼리만). `off`: 본인 키 무시, 서버 키만 사용 |
+| `RATE_LIMIT_PER_MIN` | `60` | 키(서버 키는 접속 IP)별 분당 요청 수. `0`이면 끔. Cloudflare 인스턴스마다 따로 세므로 대략적인 제한입니다 |
+
+- 본인 키가 없는 요청은 `MCP_ACCESS_TOKEN`이 맞아야 서버 키(`KIPRIS_API_KEY`)를 씁니다. 서버 키를 남에게 쓰게 하고 싶지 않으면 `KIPRIS_API_KEY`를 아예 넣지 않아도 됩니다(그러면 본인 키 요청만 동작).
+- `MCP_ACCESS_TOKEN`을 넣지 않으면 누구나 서버 키를 쓸 수 있으니, 서버 키를 넣었다면 토큰도 꼭 넣으세요.
+- 요청 본문은 256KB, 한 번에 20개 요청까지 받습니다. 오류 메시지에서 키는 `***`로 가립니다.
+- 전체 인스턴스에 걸친 정확한 제한이 필요하면 Workers Rate Limiting 바인딩을 `RATE_LIMITER` 이름으로 추가하세요(`wrangler.toml` 주석 참고).
+
+## 3. Claude에 커스텀 커넥터로 등록 (운영자 본인, 서버 키 사용)
 
 1. claude.ai → **Customize > Connectors** → **Add custom connector**
    (Team/Enterprise는 소유자가 **Organization settings > Connectors**에서 추가)

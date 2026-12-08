@@ -672,7 +672,7 @@ async function raw(kp, a) {
 }
 
 async function status(kp, a) {
-  const out = { keyConfigured: kp.configured, kipoBase: kp.bases.kipo, openapiBase: kp.bases.openapi };
+  const out = { keyConfigured: kp.configured, keySource: kp.keySource === "request" ? "요청에 담긴 본인 키" : "서버 키(KIPRIS_API_KEY)", kipoBase: kp.bases.kipo, openapiBase: kp.bases.openapi };
   if (a.test_number) {
     const app = parseKrNumber(a.test_number, "application").value;
     const { root, noData } = await kp.call("kipo", PAT, "getBibliographySumryInfoSearch", { applicationNumber: app });

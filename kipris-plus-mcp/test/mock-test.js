@@ -334,6 +334,40 @@ test("status with test call", async () => {
   assert.match(r.testCall, /성공: 세라믹 코팅 분리막/);
 });
 
+async function rawCall(pathAndQuery, { headers = {}, base = MCP_BASE } = {}) {
+  const res = await fetch(`${base}${pathAndQuery}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name: "kplus_status", arguments: { test_number: "10-2021-0094567" } } }),
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+}
+
+test("own key in X-KIPRIS-Key header works without the access token", async () => {
+  const r = await rawCall("/mcp", { headers: { "X-KIPRIS-Key": KEY } });
+  assert.equal(r.status, 200);
+  assert.match(r.body.result.structuredContent.keySource, /본인 키/);
+  assert.match(r.body.result.structuredContent.testCall, /성공/);
+});
+
+test("own key at the end of the URL, raw or encoded", async () => {
+  let r = await rawCall(`/mcp?kipris_key=${KEY}`);
+  assert.equal(r.status, 200);
+  assert.match(r.body.result.structuredContent.testCall, /성공/);
+  r = await rawCall(`/mcp?kipris_key=${encodeURIComponent(KEY)}`);
+  assert.match(r.body.result.structuredContent.testCall, /성공/);
+});
+
+test("a wrong own key is not echoed back; a malformed key is refused", async () => {
+  const bad = "wrongKey+abc/123=";
+  const r = await rawCall("/mcp", { headers: { "X-KIPRIS-Key": bad } });
+  assert.equal(r.body.result.isError, true);
+  assert.ok(!r.body.result.content[0].text.includes(bad));
+  assert.ok(!r.body.result.content[0].text.includes(encodeURIComponent(bad)));
+  const m = await rawCall("/mcp", { headers: { "X-KIPRIS-Key": "a b<c>" } });
+  assert.equal(m.status, 400);
+});
+
 function startServer(port, extraEnv) {
   const child = spawn(process.execPath, [path.join(here, "..", "src", "node-server.js")], {
     env: { ...process.env, PORT: String(port), ...extraEnv },
@@ -380,13 +414,32 @@ async function main() {
     } finally {
       noKey.kill();
     }
+    // USER_KEYS=token and a tiny rate limit.
+    const strict = await startServer(MCP_PORT + 2, { ...baseEnv, KIPRIS_API_KEY: "", MCP_ACCESS_TOKEN: SECRET, USER_KEYS: "token", RATE_LIMIT_PER_MIN: "2" });
+    try {
+      const base = `http://localhost:${MCP_PORT + 2}`;
+      let r = await rawCall("/mcp", { base, headers: { "X-KIPRIS-Key": KEY } });
+      assert.equal(r.status, 401);
+      r = await rawCall(`/mcp/${SECRET}`, { base, headers: { "X-KIPRIS-Key": KEY } });
+      assert.match(r.body.result.structuredContent.testCall, /성공/);
+      r = await rawCall(`/mcp/${SECRET}`, { base, headers: { "X-KIPRIS-Key": KEY } });
+      assert.equal(r.status, 200);
+      r = await rawCall(`/mcp/${SECRET}`, { base, headers: { "X-KIPRIS-Key": KEY } });
+      assert.equal(r.status, 429);
+      console.log("ok   - USER_KEYS=token and rate limit");
+    } catch (e) {
+      failed++;
+      console.log(`FAIL - USER_KEYS=token and rate limit\n${e.stack}`);
+    } finally {
+      strict.kill();
+    }
   } catch (e) {
     if (!e.skip) throw e;
   } finally {
     server.kill();
     mock.close();
   }
-  console.log(failed ? `\n${failed} test(s) failed` : `\nall ${tests.length + 1} tests passed`);
+  console.log(failed ? `\n${failed} test(s) failed` : `\nall ${tests.length + 2} tests passed`);
   process.exit(failed ? 1 : 0);
 }
 

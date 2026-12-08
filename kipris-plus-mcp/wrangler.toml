@@ -11,3 +11,10 @@ compatibility_flags = ["nodejs_compat"]
 # Workers Paid 플랜 기준 설정입니다. 무료 플랜(요청당 10ms 고정)에서는 아래 [limits] 두 줄을 지우고 배포하세요.
 [limits]
 cpu_ms = 60000
+
+# 선택 설정 (README "운영자 설정" 참고): USER_KEYS = "open" | "token" | "off", RATE_LIMIT_PER_MIN = "60"
+# 전체 인스턴스 공통 호출 제한이 필요하면 아래 주석을 풀어 Rate Limiting 바인딩을 추가하세요.
+# [[ratelimits]]
+# name = "RATE_LIMITER"
+# namespace_id = "1001"
+# simple = { limit = 60, period = 60 }
