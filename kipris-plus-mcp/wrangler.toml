@@ -1,4 +1,4 @@
-name = "patent-mcp"
+name = "kipris-plus-mcp"
 main = "src/worker.js"
 compatibility_date = "2025-11-01"
 compatibility_flags = ["nodejs_compat"]

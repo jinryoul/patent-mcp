@@ -4,7 +4,7 @@
 
 | 폴더 | 용도 | Cloudflare Worker 이름 (wrangler.toml) |
 |---|---|---|
-| `kipris-plus-mcp/` | KIPRIS Plus (한국 특허 검색·공보 전문·심사이력) | `patent-mcp` |
+| `kipris-plus-mcp/` | KIPRIS Plus (한국 특허 검색·공보 전문·심사이력) | `kipris-plus-mcp` |
 | `epo-ops-mcp/` | EPO OPS (유럽·해외 특허 검색) | `epo-ops-mcp` |
 
 Cloudflare Workers Builds에서 Worker마다 Root directory를 위 폴더로 지정합니다.
