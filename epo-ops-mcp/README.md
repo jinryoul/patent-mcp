@@ -43,6 +43,24 @@ ops_search {
 - 스캔 이미지라 PDF 안의 글자는 검색되지 않습니다. 텍스트가 필요하면 `ops_fulltext`(EP·WO 등)를 쓰세요.
 - 쪽마다 OPS 사용량이 듭니다(보통 한 쪽 수십~수백 KB).
 
+## 사용자용: 본인 OPS 키로 커넥터 등록하기
+
+각자 자기 OPS 키를 보내면 접속 토큰 없이 쓸 수 있고, 사용량(주당 4GB)도 각자 키에서 빠집니다. 서버는 키를 저장하지 않으며, 오류 문구에서도 키를 `***`로 가립니다.
+
+1. https://developers.epo.org 에서 가입 → My Apps에서 앱 추가 → Consumer Key와 Consumer Secret 확인
+2. 커넥터 등록(둘 중 하나)
+   - **헤더 방식(권장, Claude)**: URL `https://epo-ops-mcp.<계정>.workers.dev/mcp`, 인증 **No sign-in**, Request headers에 `X-OPS-Key: <Consumer Key>`, `X-OPS-Secret: <Consumer Secret>` 두 개 추가. 헤더 하나만 쓸 수 있으면 `X-OPS-Key: <Key>:<Secret>`도 됩니다.
+   - **주소 방식(헤더 칸이 없을 때, ChatGPT 등)**: `https://epo-ops-mcp.<계정>.workers.dev/mcp?ops_key=<Key>&ops_secret=<Secret>`. 키가 접속 기록에 남을 수 있어 헤더 방식을 권합니다.
+3. 대화에서 `ops_status`를 불러 `keySource: 본인 키`, `tokenOk: true`인지 확인
+
+`ops_pdf` 링크도 본인 키로 만든 경우 본인 사용량에서 차감됩니다(키는 암호화되어 링크에 들어가고, 주소로는 읽을 수 없음).
+
+### 운영자 설정
+
+- 키 없이 접속하면 `MCP_ACCESS_TOKEN`이 맞을 때만 서버 키(`OPS_CONSUMER_KEY`/`SECRET`)를 씁니다.
+- `USER_KEYS`: `open`(기본, 본인 키는 토큰 불필요) | `token`(본인 키도 토큰 필요) | `off`(본인 키 무시)
+- `RATE_LIMIT_PER_MIN`: 키(또는 IP)당 분당 요청 수, 기본 60. 전역 제한은 Workers Rate Limiting 바인딩 `RATE_LIMITER`.
+
 ## 내장 처리
 
 - **토큰**: OAuth2 client credentials(`/3.2/auth/accesstoken`)로 발급, 만료 1분 전 갱신, 만료·무효 응답을 받으면 한 번 재발급 후 재시도.

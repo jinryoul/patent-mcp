@@ -85,12 +85,14 @@ const mock = http.createServer(async (req, res) => {
   };
   if (url.pathname === "/3.2/auth/accesstoken") {
     const auth = req.headers.authorization || "";
-    const ok = auth === "Basic " + Buffer.from("k:s").toString("base64");
+    const user = auth === "Basic " + Buffer.from("userKey123:userSecret456").toString("base64");
+    const ok = user || auth === "Basic " + Buffer.from("k:s").toString("base64");
     let body = "";
     for await (const c of req) body += c;
     if (!ok || body !== "grant_type=client_credentials") return send(401, "<fault>bad</fault>", "application/xml");
     state.tokens++;
-    return send(200, { access_token: `tok${state.tokens}`, expires_in: "1199", token_type: "BearerToken" });
+    if (user) state.userTokens = (state.userTokens || 0) + 1;
+    return send(200, { access_token: `tok${user ? "U" : ""}${state.tokens}`, expires_in: "1199", token_type: "BearerToken" });
   }
   if (!url.pathname.startsWith("/3.2/rest-services/")) return send(404, "nope", "text/plain");
   const p = url.pathname.replace("/3.2/rest-services/", "");
@@ -210,6 +212,7 @@ const mock = http.createServer(async (req, res) => {
   }
   if (p === "published-data/images/EP/3500000/A1/fullimage.pdf") {
     state.imagePages = (state.imagePages || 0) + 1;
+    if (req.headers.authorization.startsWith("Bearer tokU")) state.userImagePages = (state.userImagePages || 0) + 1;
     const r = Number(url.searchParams.get("Range"));
     res.writeHead(200, { "Content-Type": "application/pdf", ...throttleHeaders });
     return res.end(await onePagePdf(`page ${r}`));
@@ -235,10 +238,10 @@ const child = spawn(process.execPath, [path.join(here, "../src/node-server.js")]
 await new Promise((r) => child.stdout.once("data", r));
 
 let id = 0;
-async function rpc(method, params, { urlPath = `/mcp/${SECRET}` } = {}) {
+async function rpc(method, params, { urlPath = `/mcp/${SECRET}`, headers = {} } = {}) {
   const res = await fetch(`http://localhost:${MCP_PORT}${urlPath}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
   });
   return { status: res.status, body: res.status === 200 ? await res.json() : null };
@@ -387,6 +390,52 @@ try {
     assert.equal(bad.isError, true);
     const none = await call("ops_pdf", { number: "EP3500000A1", kind: "firstpage" });
     assert.equal(none.structuredContent.available, false);
+  });
+  await t("user keys: headers, no access token needed", async () => {
+    const before = state.userTokens || 0;
+    const h = { "X-OPS-Key": "userKey123", "X-OPS-Secret": "userSecret456" };
+    const r = await rpc("tools/call", { name: "ops_status", arguments: {} }, { urlPath: "/mcp", headers: h });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.result.structuredContent.tokenOk, true);
+    assert.match(r.body.result.structuredContent.keySource, /본인/);
+    const r2 = await rpc("tools/call", { name: "ops_biblio", arguments: { number: "EP3500000A1" } }, { urlPath: "/mcp", headers: h });
+    assert.equal(r2.body.result.structuredContent.documents[0].publication, "EP3500000A1");
+    assert.equal((state.userTokens || 0) - before, 1, "user token issued once and cached");
+  });
+  await t("user keys: combined header and URL query", async () => {
+    const r = await rpc("tools/call", { name: "ops_status", arguments: {} }, { urlPath: "/mcp", headers: { "X-OPS-Key": "userKey123:userSecret456" } });
+    assert.equal(r.body.result.structuredContent.tokenOk, true);
+    const q = await rpc("tools/call", { name: "ops_status", arguments: {} }, { urlPath: "/mcp?ops_key=userKey123&ops_secret=userSecret456" });
+    assert.match(q.body.result.structuredContent.keySource, /본인/);
+  });
+  await t("user keys: missing pieces and bad keys", async () => {
+    assert.equal((await rpc("ping", {}, { urlPath: "/mcp" })).status, 401);
+    assert.equal((await rpc("ping", {}, { urlPath: "/mcp", headers: { "X-OPS-Key": "userKey123" } })).status, 400);
+    const bad = await rpc("tools/call", { name: "ops_search", arguments: { cql: "ti=x" } }, { urlPath: "/mcp", headers: { "X-OPS-Key": "wrongKey999", "X-OPS-Secret": "wrongSecret999" } });
+    assert.equal(bad.body.result.isError, true);
+    assert.ok(!bad.body.result.content[0].text.includes("wrongSecret999"));
+  });
+  await t("user keys: PDF link carries sealed creds and spends the user's quota", async () => {
+    const h = { "X-OPS-Key": "userKey123", "X-OPS-Secret": "userSecret456" };
+    const r = await rpc("tools/call", { name: "ops_pdf", arguments: { number: "EP3500000A1", pages: "1-2" } }, { urlPath: "/mcp", headers: h });
+    const u = r.body.result.structuredContent.download_url;
+    assert.match(u, /[?&]c=[A-Za-z0-9_-]+/);
+    assert.ok(!u.includes("userKey123") && !u.includes("userSecret456"));
+    const before = state.userImagePages || 0;
+    const res = await fetch(u);
+    assert.equal(res.status, 200);
+    assert.equal((state.userImagePages || 0) - before, 2);
+    assert.equal((await fetch(u.replace(/c=[^&]+/, "c=AAAA"))).status, 403);
+  });
+  await t("access modes (unit)", async () => {
+    const { resolveAccess } = await import("../src/mcp.js");
+    const req = (path, headers = {}) => [new Request(`http://x${path}`, { headers }), new URL(`http://x${path}`)];
+    const own = { "x-ops-key": "userKey123", "x-ops-secret": "userSecret456" };
+    assert.equal(resolveAccess(...req("/mcp", own), { MCP_ACCESS_TOKEN: "t", USER_KEYS: "token" }).ok, false);
+    assert.equal(resolveAccess(...req("/mcp/t", own), { MCP_ACCESS_TOKEN: "t", USER_KEYS: "token" }).source, "request");
+    assert.equal(resolveAccess(...req("/mcp/t", own), { MCP_ACCESS_TOKEN: "t", USER_KEYS: "off" }).source, "server");
+    assert.equal(resolveAccess(...req("/mcp", own), { MCP_ACCESS_TOKEN: "t", USER_KEYS: "off" }).ok, false);
+    assert.equal(resolveAccess(...req("/mcp"), {}).source, "server");
   });
   await t("raw: path allow-list", async () => {
     const r = await call("ops_raw", { path: "auth/accesstoken" });

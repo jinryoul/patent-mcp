@@ -65,22 +65,53 @@ export function signingKey(env) {
   return env.MCP_ACCESS_TOKEN || env.OPS_CONSUMER_SECRET || "";
 }
 
-const payload = (docdb, kind, pages, exp) => `pdf|${docdb}|${kind}|${pages || ""}|${exp}`;
+const payload = (docdb, kind, pages, exp, c) => `pdf|${docdb}|${kind}|${pages || ""}|${exp}|${c || ""}`;
 
-export async function signedPdfUrl(origin, env, { docdb, kind, pages }) {
+// A caller's own OPS credentials travel inside the link, encrypted with AES-GCM (key derived from the signing key),
+// so the download spends the caller's quota and the credentials are never readable from the URL.
+const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (ch) => ch.charCodeAt(0));
+
+async function aesKey(secret) {
+  const raw = await crypto.subtle.digest("SHA-256", enc.encode(`epo-ops-mcp/pdf-creds/${secret}`));
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+async function sealCreds(secret, creds) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesKey(secret), enc.encode(JSON.stringify([creds.key, creds.secret]))));
+  const out = new Uint8Array(iv.length + ct.length);
+  out.set(iv);
+  out.set(ct, iv.length);
+  return b64u(out);
+}
+
+async function openCreds(secret, sealed) {
+  try {
+    const buf = unb64u(sealed);
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, await aesKey(secret), buf.slice(12));
+    const [key, sec] = JSON.parse(new TextDecoder().decode(pt));
+    return key && sec ? { key, secret: sec } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function signedPdfUrl(origin, env, { docdb, kind, pages, creds }) {
   const key = signingKey(env);
   if (!key) throw new OpsError("내려받기 주소를 만들 서명 키가 없습니다 (MCP_ACCESS_TOKEN 설정 필요).", 500, "NO_SIGNING_KEY");
   const exp = Math.floor(Date.now() / 1000) + LINK_TTL_SECONDS;
-  const sig = await hmac(key, payload(docdb, kind, pages, exp));
-  const q = new URLSearchParams({ kind, ...(pages ? { pages } : {}), exp: String(exp), sig });
+  const c = creds ? await sealCreds(key, creds) : "";
+  const sig = await hmac(key, payload(docdb, kind, pages, exp, c));
+  const q = new URLSearchParams({ kind, ...(pages ? { pages } : {}), exp: String(exp), ...(c ? { c } : {}), sig });
   return { url: `${origin}/pdf/${encodeURIComponent(docdb)}.pdf?${q}`, expiresAt: new Date(exp * 1000).toISOString() };
 }
 
-async function verify(env, docdb, kind, pages, exp, sig) {
+async function verify(env, docdb, kind, pages, exp, c, sig) {
   const key = signingKey(env);
   if (!key || !sig || !exp) return false;
   if (Number(exp) < Date.now() / 1000) return false;
-  const want = await hmac(key, payload(docdb, kind, pages, exp));
+  const want = await hmac(key, payload(docdb, kind, pages, exp, c));
   if (want.length !== sig.length) return false;
   let diff = 0;
   for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
@@ -123,18 +154,25 @@ export async function buildPdf(ops, docdb, kind, pagesSpec) {
 }
 
 // HTTP handler for GET /pdf/<docdb>.pdf?kind=&pages=&exp=&sig=
-export async function handlePdfDownload(url, env, ops) {
+export async function handlePdfDownload(url, env, clientForCreds) {
   const m = url.pathname.match(/^\/pdf\/([^/]+?)(?:\.pdf)?$/);
   const docdb = m ? decodeURIComponent(m[1]).toUpperCase() : "";
   const kind = url.searchParams.get("kind") || "full";
   const pages = url.searchParams.get("pages") || "";
-  const ok = KINDS[kind] && (await verify(env, docdb, kind, pages, url.searchParams.get("exp"), url.searchParams.get("sig")));
+  const c = url.searchParams.get("c") || "";
+  const ok = KINDS[kind] && (await verify(env, docdb, kind, pages, url.searchParams.get("exp"), c, url.searchParams.get("sig")));
   if (!ok) {
     return new Response("링크가 잘못됐거나 만료됐습니다. Claude에게 ops_pdf로 새 링크를 요청하세요.", {
       status: 403,
       headers: { "Content-Type": "text/plain; charset=utf-8" },
     });
   }
+  let creds = null;
+  if (c) {
+    creds = await openCreds(signingKey(env), c);
+    if (!creds) return new Response("링크의 키 정보를 읽지 못했습니다. 새 링크를 요청하세요.", { status: 403, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  }
+  const ops = clientForCreds(creds);
   try {
     const { bytes, filename, pageCount } = await buildPdf(ops, docdb, kind, pages);
     return new Response(bytes, {
@@ -146,7 +184,9 @@ export async function handlePdfDownload(url, env, ops) {
       },
     });
   } catch (err) {
-    return new Response(`PDF를 만들지 못했습니다: ${err.message}`, {
+    let msg = String(err.message);
+    if (creds) for (const v of [creds.key, creds.secret]) msg = msg.split(v).join("***");
+    return new Response(`PDF를 만들지 못했습니다: ${msg}`, {
       status: err.status && err.status >= 400 && err.status < 600 ? err.status : 502,
       headers: { "Content-Type": "text/plain; charset=utf-8" },
     });

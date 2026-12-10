@@ -361,7 +361,7 @@ export async function callTool(ops, name, a = {}, ctx = {}) {
       }
       if (!ctx.origin) throw new OpsError("서버 주소를 알 수 없어 링크를 만들 수 없습니다.", 500, "NO_ORIGIN");
       const pages = a.pages ? String(a.pages).replace(/\s+/g, "") : "";
-      const link = await signedPdfUrl(ctx.origin, ctx.env || {}, { docdb: inq.docdb, kind, pages });
+      const link = await signedPdfUrl(ctx.origin, ctx.env || {}, { docdb: inq.docdb, kind, pages, creds: ctx.creds });
       return {
         number: inq.docdb.replace(/\./g, ""),
         kind,
@@ -371,7 +371,7 @@ export async function callTool(ops, name, a = {}, ctx = {}) {
         kindsAvailable: available,
         download_url: link.url,
         expiresAt: link.expiresAt,
-        note: "링크를 브라우저에서 열면 PDF가 열립니다. 쪽이 많으면 만드는 데 수십 초 걸릴 수 있습니다. 이 링크는 이 문헌 전용이며 만료 전까지 누구나 열 수 있으니 공유에 주의하세요.",
+        note: "링크를 브라우저에서 열면 PDF가 열립니다. 쪽이 많으면 만드는 데 수십 초 걸릴 수 있습니다. 이 링크는 이 문헌 전용이며 만료 전까지 누구나 열 수 있으니 공유에 주의하세요. 본인 키로 만든 링크는 본인 OPS 사용량에서 차감됩니다(키는 암호화되어 링크에 들어 있음).",
       };
     }
 
@@ -387,7 +387,7 @@ export async function callTool(ops, name, a = {}, ctx = {}) {
     }
 
     case "ops_status": {
-      const st = { credentialsConfigured: ops.configured };
+      const st = { credentialsConfigured: ops.configured, keySource: ctx.keySource === "request" ? "본인 키(요청 헤더/주소)" : "서버 키" };
       if (ops.configured) {
         try {
           await ops.getToken();
@@ -397,7 +397,7 @@ export async function callTool(ops, name, a = {}, ctx = {}) {
           st.error = err.message;
         }
       } else {
-        st.note = "서버에 OPS_CONSUMER_KEY, OPS_CONSUMER_SECRET 환경변수를 설정하세요. developers.epo.org의 My Apps에서 발급합니다.";
+        st.note = "본인 OPS 키를 X-OPS-Key·X-OPS-Secret 헤더로 보내거나, 서버에 OPS_CONSUMER_KEY·OPS_CONSUMER_SECRET을 설정하세요. 키는 developers.epo.org의 My Apps에서 발급합니다.";
       }
       st.usage = ops.usageSummary();
       return st;
