@@ -63,7 +63,7 @@ export class OpsClient {
   async getToken(force = false) {
     if (!this.configured) {
       throw new OpsError(
-        "OPS 키가 없습니다. 본인 키를 커넥터의 X-OPS-Key·X-OPS-Secret 헤더나 주소 끝 ?ops_key=키&ops_secret=시크릿 으로 보내거나, 서버 운영자가 비밀값 OPS_CONSUMER_KEY·OPS_CONSUMER_SECRET을 등록해야 합니다(Cloudflare는 Settings > Variables and Secrets).",
+        "OPS 키가 없습니다. 본인 키를 커넥터의 API 키 칸(Authorization: Bearer 키:시크릿)이나 주소 끝 ?ops_key=키&ops_secret=시크릿 으로 보내거나, 서버 운영자가 비밀값 OPS_CONSUMER_KEY·OPS_CONSUMER_SECRET을 등록해야 합니다(Cloudflare는 Settings > Variables and Secrets).",
         0,
         "NO_CREDENTIALS"
       );

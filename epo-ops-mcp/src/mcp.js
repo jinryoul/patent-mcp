@@ -65,21 +65,33 @@ function queryParam(url, name) {
   return "";
 }
 
-// The caller's own OPS credentials: headers X-OPS-Key + X-OPS-Secret, or ?ops_key=...&ops_secret=... on the URL.
-// X-OPS-Key may also carry "key:secret" in one value.
-function requestCreds(request, url) {
+// The caller's own OPS credentials, in order:
+//   Authorization: Bearer <key>:<secret>   (Claude "API key" login; no custom header approval needed)
+//   X-API-Key: <key>:<secret>               (standard header name)
+//   X-OPS-Key + X-OPS-Secret, or X-OPS-Key: <key>:<secret>
+//   ?ops_key=...&ops_secret=... on the URL  (clients without header fields)
+function splitPair(v) {
+  const i = v.indexOf(":");
+  return i > 0 ? { key: v.slice(0, i).trim(), secret: v.slice(i + 1).trim() } : { key: v.trim(), secret: "" };
+}
+function requestCreds(request, url, env) {
+  const auth = (request.headers.get("authorization") || "").trim();
+  const bearer = /^bearer\s+/i.test(auth) ? auth.replace(/^bearer\s+/i, "").trim() : "";
+  if (bearer && bearer !== env.MCP_ACCESS_TOKEN && bearer.includes(":")) return splitPair(bearer);
+  const apiKey = (request.headers.get("x-api-key") || "").trim();
+  if (apiKey) return splitPair(apiKey);
   let key = (request.headers.get("x-ops-key") || "").trim() || queryParam(url, "ops_key");
   let secret = (request.headers.get("x-ops-secret") || "").trim() || queryParam(url, "ops_secret");
-  if (key && !secret && key.includes(":")) [key, secret] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+  if (key && !secret && key.includes(":")) ({ key, secret } = splitPair(key));
   if (!key && !secret) return null;
   return { key, secret };
 }
 
-const NEED_OWN_KEY = "본인 OPS 키를 X-OPS-Key, X-OPS-Secret 헤더나 주소 끝 ?ops_key=키&ops_secret=시크릿 으로 보내 주세요.";
+const NEED_OWN_KEY = "본인 OPS 키를 Authorization: Bearer 키:시크릿 헤더(커넥터의 API 키 칸에 키:시크릿)나 주소 끝 ?ops_key=키&ops_secret=시크릿 으로 보내 주세요.";
 
 export function resolveAccess(request, url, env) {
   const mode = userKeyMode(env);
-  const own = mode === "off" ? null : requestCreds(request, url);
+  const own = mode === "off" ? null : requestCreds(request, url, env);
   const token = hasAccessToken(request, url, env);
   const pathOk = url.pathname === "/mcp" || token;
   if (!pathOk) return { ok: false, status: 401 };

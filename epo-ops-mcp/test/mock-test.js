@@ -408,6 +408,18 @@ try {
     const q = await rpc("tools/call", { name: "ops_status", arguments: {} }, { urlPath: "/mcp?ops_key=userKey123&ops_secret=userSecret456" });
     assert.match(q.body.result.structuredContent.keySource, /본인/);
   });
+  await t("user keys: Authorization Bearer key:secret and X-API-Key", async () => {
+    const b = await rpc("tools/call", { name: "ops_status", arguments: {} }, { urlPath: "/mcp", headers: { Authorization: "Bearer userKey123:userSecret456" } });
+    assert.match(b.body.result.structuredContent.keySource, /본인/);
+    assert.equal(b.body.result.structuredContent.tokenOk, true);
+    const x = await rpc("tools/call", { name: "ops_status", arguments: {} }, { urlPath: "/mcp", headers: { "X-API-Key": "userKey123:userSecret456" } });
+    assert.match(x.body.result.structuredContent.keySource, /본인/);
+    // The access token as Bearer still means "server key".
+    const s = await rpc("tools/call", { name: "ops_status", arguments: {} }, { urlPath: "/mcp", headers: { Authorization: `Bearer ${SECRET}` } });
+    assert.equal(s.body.result.structuredContent.keySource, "서버 키");
+    // A Bearer value that is neither the token nor key:secret is refused.
+    assert.equal((await rpc("ping", {}, { urlPath: "/mcp", headers: { Authorization: "Bearer nope" } })).status, 401);
+  });
   await t("user keys: missing pieces and bad keys", async () => {
     assert.equal((await rpc("ping", {}, { urlPath: "/mcp" })).status, 401);
     assert.equal((await rpc("ping", {}, { urlPath: "/mcp", headers: { "X-OPS-Key": "userKey123" } })).status, 400);

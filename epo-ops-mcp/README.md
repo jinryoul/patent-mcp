@@ -49,7 +49,8 @@ ops_search {
 
 1. https://developers.epo.org 에서 가입 → My Apps에서 앱 추가 → Consumer Key와 Consumer Secret 확인
 2. 커넥터 등록(둘 중 하나)
-   - **헤더 방식(권장, Claude)**: URL `https://epo-ops-mcp.<계정>.workers.dev/mcp`, 인증 **No sign-in**, Request headers에 `X-OPS-Key: <Consumer Key>`, `X-OPS-Secret: <Consumer Secret>` 두 개 추가. 헤더 하나만 쓸 수 있으면 `X-OPS-Key: <Key>:<Secret>`도 됩니다.
+   - **API 키 방식(권장, Claude)**: URL `https://epo-ops-mcp.<계정>.workers.dev/mcp`, 로그인 방식 **API 키**, API 키 칸에 `<Consumer Key>:<Consumer Secret>`(가운데 콜론), 전송 방식 **Authorization: Bearer**. 사용자 지정 헤더 승인이 필요 없습니다.
+   - 다른 헤더도 받습니다: `X-API-Key: <Key>:<Secret>`, 또는 `X-OPS-Key`·`X-OPS-Secret`(Claude에서는 이 이름이 승인되지 않아 쓸 수 없음).
    - **주소 방식(헤더 칸이 없을 때, ChatGPT 등)**: `https://epo-ops-mcp.<계정>.workers.dev/mcp?ops_key=<Key>&ops_secret=<Secret>`. 키가 접속 기록에 남을 수 있어 헤더 방식을 권합니다.
 3. 대화에서 `ops_status`를 불러 `keySource: 본인 키`, `tokenOk: true`인지 확인
 
