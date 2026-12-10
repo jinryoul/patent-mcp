@@ -103,11 +103,13 @@ node -e "console.log(crypto.randomUUID().replace(/-/g,'') + crypto.randomUUID().
 
 필요한 것은 **본인 KIPRIS Plus 키**(아래 1번 참고)와 운영자가 알려 준 **서버 주소**(예: `https://kipris-plus-mcp.<운영자계정>.workers.dev`)뿐입니다. Cloudflare 가입이나 설치는 필요 없습니다.
 
-**방법 A. 헤더로 보내기 (권장)**
+**방법 A. API 키 칸에 넣기 (권장, Claude)**
 1. claude.ai → **Customize > Connectors** → **Add custom connector**
 2. 이름: `KIPRIS Plus`, URL: `https://<서버 주소>/mcp`
-3. 헤더 추가(Request headers, 대화상자에 보이는 경우): 이름 `X-KIPRIS-Key`, 값 `본인 키`
-4. 인증(OAuth)은 비워 두고 **Add**
+3. 로그인 방식: **API 키**, API 키 칸에 `본인 키`, 전송 방식: **Authorization: Bearer**
+4. 사용자 지정 헤더는 넣지 않고 **추가**
+
+Claude는 `X-KIPRIS-Key` 같은 사용자 지정 헤더 이름을 승인 전에는 거절합니다. 서버는 `X-API-Key`, `X-KIPRIS-Key` 헤더도 계속 받습니다(Claude Code 등).
 
 **방법 B. 주소 끝에 붙이기 (헤더 칸이 없을 때)**
 - URL: `https://<서버 주소>/mcp?kipris_key=본인키`
@@ -116,7 +118,7 @@ node -e "console.log(crypto.randomUUID().replace(/-/g,'') + crypto.randomUUID().
 Claude Code에서:
 
 ```bash
-claude mcp add --transport http kipris-plus https://<서버 주소>/mcp --header "X-KIPRIS-Key: 본인키"
+claude mcp add --transport http kipris-plus https://<서버 주소>/mcp --header "Authorization: Bearer 본인키"
 ```
 
 확인: "kplus_status를 test_number <알고 있는 출원번호>로 실행해줘" → `keySource: 요청에 담긴 본인 키`, `testCall: 성공: …`

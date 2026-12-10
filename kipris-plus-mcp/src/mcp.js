@@ -42,10 +42,17 @@ function hasAccessToken(request, url, env) {
   return url.pathname === "/mcp" && auth === `Bearer ${secret}`;
 }
 
-// The caller's own key: header X-KIPRIS-Key, or ?kipris_key=... at the end of the connector URL.
+// The caller's own key, in order:
+//   Authorization: Bearer <key>  (Claude "API key" login; a Bearer equal to MCP_ACCESS_TOKEN means "server key")
+//   X-API-Key: <key>             (standard header name)
+//   X-KIPRIS-Key: <key>
+//   ?kipris_key=<key> at the end of the connector URL (clients without header fields)
 // The query value is read raw so that "+" in a key is not turned into a space.
-function requestKey(request, url) {
-  const header = (request.headers.get("x-kipris-key") || "").trim();
+function requestKey(request, url, env = {}) {
+  const auth = (request.headers.get("authorization") || "").trim();
+  const bearer = /^bearer\s+/i.test(auth) ? auth.replace(/^bearer\s+/i, "").trim() : "";
+  if (bearer && bearer !== env.MCP_ACCESS_TOKEN) return bearer;
+  const header = (request.headers.get("x-api-key") || "").trim() || (request.headers.get("x-kipris-key") || "").trim();
   if (header) return header;
   for (const part of url.search.replace(/^\?/, "").split("&")) {
     const i = part.indexOf("=");
@@ -64,7 +71,7 @@ function requestKey(request, url) {
 // Decide which KIPRIS key this request may use, or why it is refused.
 function resolveAccess(request, url, env) {
   const mode = userKeyMode(env);
-  const own = mode === "off" ? "" : requestKey(request, url);
+  const own = mode === "off" ? "" : requestKey(request, url, env);
   const token = hasAccessToken(request, url, env);
   const pathOk = url.pathname === "/mcp" || token;
   if (!pathOk) return { ok: false, status: 401 };
@@ -75,7 +82,7 @@ function resolveAccess(request, url, env) {
   }
   // No own key: the server's key, which only access-token holders may spend (open if no token is set).
   if (env.MCP_ACCESS_TOKEN && !token) {
-    return { ok: false, status: 401, message: "본인 KIPRIS Plus 키를 X-KIPRIS-Key 헤더나 주소 끝 ?kipris_key=키 로 보내 주세요." };
+    return { ok: false, status: 401, message: "본인 KIPRIS Plus 키를 커넥터의 API 키 칸(Authorization: Bearer 키)이나 주소 끝 ?kipris_key=키 로 보내 주세요." };
   }
   return { ok: true, key: env.KIPRIS_API_KEY || "", source: "server" };
 }

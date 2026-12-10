@@ -69,7 +69,7 @@ export class KiprisClient {
   // Returns { root, noData } — noData is true when the API says there is no matching data.
   async call(gateway, service, operation, params = {}) {
     if (!this.configured) {
-      throw new KiprisError("KIPRIS Plus 키가 없습니다. 본인 키를 커넥터의 X-KIPRIS-Key 헤더나 주소 끝 ?kipris_key=키 로 보내거나, 서버 운영자가 비밀값 KIPRIS_API_KEY를 등록해야 합니다(Cloudflare는 Worker의 Settings > Variables and Secrets에 넣고 Deploy).", "NO_CREDENTIALS");
+      throw new KiprisError("KIPRIS Plus 키가 없습니다. 본인 키를 커넥터의 API 키 칸(Authorization: Bearer 키)이나 주소 끝 ?kipris_key=키 로 보내거나, 서버 운영자가 비밀값 KIPRIS_API_KEY를 등록해야 합니다(Cloudflare는 Worker의 Settings > Variables and Secrets에 넣고 Deploy).", "NO_CREDENTIALS");
     }
     const url = this.url(gateway, service, operation, params);
     const label = `${service}/${operation}`;

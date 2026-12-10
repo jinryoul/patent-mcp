@@ -358,6 +358,19 @@ test("own key in X-KIPRIS-Key header works without the access token", async () =
   assert.match(r.body.result.structuredContent.testCall, /성공/);
 });
 
+test("own key in the API key field (Authorization: Bearer) and X-API-Key", async () => {
+  let r = await rawCall("/mcp", { headers: { Authorization: `Bearer ${KEY}` } });
+  assert.equal(r.status, 200);
+  assert.match(r.body.result.structuredContent.keySource, /본인 키/);
+  assert.match(r.body.result.structuredContent.testCall, /성공/);
+  r = await rawCall("/mcp", { headers: { "X-API-Key": KEY } });
+  assert.match(r.body.result.structuredContent.keySource, /본인 키/);
+  // The access token as Bearer still selects the server key.
+  r = await rawCall("/mcp", { headers: { Authorization: `Bearer ${SECRET}` } });
+  assert.equal(r.status, 200);
+  assert.doesNotMatch(r.body.result.structuredContent.keySource, /본인 키/);
+});
+
 test("own key at the end of the URL, raw or encoded", async () => {
   let r = await rawCall(`/mcp?kipris_key=${KEY}`);
   assert.equal(r.status, 200);
