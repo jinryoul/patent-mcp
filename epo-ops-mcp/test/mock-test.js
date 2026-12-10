@@ -5,6 +5,14 @@ import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { PDFDocument } from "pdf-lib";
+
+async function onePagePdf(label) {
+  const d = await PDFDocument.create();
+  const page = d.addPage([200, 300]);
+  page.drawText(label, { x: 20, y: 150, size: 12 });
+  return Buffer.from(await d.save());
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_PORT = 18901;
@@ -181,6 +189,31 @@ const mock = http.createServer(async (req, res) => {
       },
     });
   }
+  if (p === "published-data/publication/docdb/EP.3500000.A1/images" || p === "published-data/publication/epodoc/EP3500000/images") {
+    return send(200, {
+      "ops:world-patent-data": {
+        "ops:document-inquiry": {
+          "ops:inquiry-result": {
+            "publication-reference": { "document-id": { "@document-id-type": "docdb", country: { $: "EP" }, "doc-number": { $: "3500000" }, kind: { $: "A1" } } },
+            "ops:document-instance": [
+              {
+                "@number-of-pages": "5", "@desc": "FullDocument", "@link": "published-data/images/EP/3500000/A1/fullimage",
+                "ops:document-format-options": { "ops:document-format": [{ $: "application/pdf" }, { $: "application/tiff" }] },
+                "ops:document-section": [{ "@name": "CLAIMS", "@start-page": "4" }, { "@name": "BIBLIOGRAPHY", "@start-page": "1" }],
+              },
+              { "@number-of-pages": "1", "@desc": "Drawing", "@link": "published-data/images/EP/3500000/A1/thumbnail", "ops:document-section": { "@name": "DRAWINGS", "@start-page": "1" } },
+            ],
+          },
+        },
+      },
+    });
+  }
+  if (p === "published-data/images/EP/3500000/A1/fullimage.pdf") {
+    state.imagePages = (state.imagePages || 0) + 1;
+    const r = Number(url.searchParams.get("Range"));
+    res.writeHead(200, { "Content-Type": "application/pdf", ...throttleHeaders });
+    return res.end(await onePagePdf(`page ${r}`));
+  }
   if (p.startsWith("number-service/publication/original/")) {
     return send(200, {
       "ops:world-patent-data": {
@@ -248,7 +281,7 @@ try {
   await t("tools/list", async () => {
     const r = await rpc("tools/list", {});
     const names = r.body.result.tools.map((x) => x.name);
-    assert.deepEqual(names, ["ops_search", "ops_biblio", "ops_fulltext", "ops_family", "ops_convert_number", "ops_raw", "ops_status"]);
+    assert.deepEqual(names, ["ops_search", "ops_biblio", "ops_fulltext", "ops_family", "ops_convert_number", "ops_pdf", "ops_raw", "ops_status"]);
   });
   await t("search: CQL build, token refresh, throttle retry, biblio parse", async () => {
     const r = await call("ops_search", {
@@ -321,6 +354,39 @@ try {
   await t("convert number", async () => {
     const r = await call("ops_convert_number", { reference_type: "publication", input_format: "original", number: "JP.(2019-123456).A", output_format: "docdb" });
     assert.equal(r.structuredContent.results[0].number, "2019123456");
+  });
+  await t("pdf: link, signed download merges pages", async () => {
+    const r = await call("ops_pdf", { number: "EP3500000A1" });
+    const s = r.structuredContent;
+    assert.ok(!r.isError, r.content?.[0]?.text);
+    assert.equal(s.totalPages, 5);
+    assert.equal(s.sections[0].name, "BIBLIOGRAPHY");
+    assert.match(s.download_url, new RegExp(`^http://localhost:${MCP_PORT}/pdf/EP\\.3500000\\.A1\\.pdf\\?kind=full&exp=\\d+&sig=[0-9a-f]{32}$`));
+    assert.ok(!s.download_url.includes(SECRET), "token must not leak into link");
+    const res = await fetch(s.download_url);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "application/pdf");
+    const doc = await PDFDocument.load(new Uint8Array(await res.arrayBuffer()));
+    assert.equal(doc.getPageCount(), 5);
+    assert.equal(state.imagePages, 5);
+  });
+  await t("pdf: page subset, tampered and expired links rejected", async () => {
+    const r = await call("ops_pdf", { number: "EP3500000", pages: "4-5, 1" });
+    const u = r.structuredContent.download_url;
+    assert.equal(r.structuredContent.pagesRequested, 3);
+    const ok = await fetch(u);
+    assert.equal((await PDFDocument.load(new Uint8Array(await ok.arrayBuffer()))).getPageCount(), 3);
+    assert.equal((await fetch(u.replace("pages=4-5%2C1", "pages=1-5"))).status, 403);
+    assert.equal((await fetch(u.replace(/exp=\d+/, "exp=1"))).status, 403);
+    assert.equal((await fetch(`http://localhost:${MCP_PORT}/pdf/EP.3500000.A1.pdf?kind=full`)).status, 403);
+  });
+  await t("pdf: drawings kind and out-of-range pages", async () => {
+    const r = await call("ops_pdf", { number: "EP3500000A1", kind: "drawings" });
+    assert.equal(r.structuredContent.totalPages, 1);
+    const bad = await call("ops_pdf", { number: "EP3500000A1", pages: "9-12" });
+    assert.equal(bad.isError, true);
+    const none = await call("ops_pdf", { number: "EP3500000A1", kind: "firstpage" });
+    assert.equal(none.structuredContent.available, false);
   });
   await t("raw: path allow-list", async () => {
     const r = await call("ops_raw", { path: "auth/accesstoken" });

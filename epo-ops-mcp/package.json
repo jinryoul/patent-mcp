@@ -1,14 +1,19 @@
 {
   "name": "epo-ops-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Remote MCP server for EPO Open Patent Services (OPS) v3.2",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "node src/node-server.js",
     "test": "node test/mock-test.js",
     "dev:worker": "wrangler dev",
     "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "pdf-lib": "1.17.1"
   }
 }

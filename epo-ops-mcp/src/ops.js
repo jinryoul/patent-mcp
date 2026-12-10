@@ -99,7 +99,7 @@ export class OpsClient {
   }
 
   // GET a path under /rest-services and return parsed JSON (or text when raw).
-  async get(path, { query, raw = false, accept = "application/json" } = {}) {
+  async get(path, { query, raw = false, binary = false, accept = "application/json" } = {}) {
     const qs = query
       ? "?" +
         Object.entries(query)
@@ -120,6 +120,9 @@ export class OpsClient {
       const token = await this.getToken();
       const res = await this.fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: accept } });
       this.recordHeaders(res.headers);
+      if (res.ok && binary) {
+        return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get("content-type") || "" };
+      }
       const body = await res.text();
 
       if (res.ok) {

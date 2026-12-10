@@ -1,4 +1,5 @@
 import { OpsError } from "./ops.js";
+import { KINDS, MAX_PAGES, imageInquiry, parsePages, signedPdfUrl } from "./pdf.js";
 import {
   arr,
   collectText,
@@ -179,6 +180,24 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
   {
+    name: "ops_pdf",
+    title: "공보 원문 PDF",
+    description:
+      "특허 공보 원문(스캔 이미지)을 PDF로 받는 내려받기 링크를 만듭니다. EP·WO·JP·US·CN 등 OPS가 이미지를 가진 문헌이면 됩니다. " +
+      "결과에 전체 쪽수, 구간별 시작 쪽(서지·설명·청구항·도면·조사보고서), 그리고 7일간 유효한 download_url이 나옵니다. 링크를 열면 서버가 쪽들을 받아 한 파일로 합쳐 줍니다. " +
+      "kind: full(전문, 기본) | drawings(도면만) | firstpage(첫 쪽 요약). pages로 일부 쪽만 받을 수 있습니다(예: \"10-12\"). 스캔 이미지라 텍스트 검색은 안 되며, 본문 텍스트는 ops_fulltext를 쓰세요. 쪽마다 OPS 사용량(주당 4GB)이 듭니다.",
+    inputSchema: {
+      type: "object",
+      required: ["number"],
+      properties: {
+        number: numberProp,
+        kind: { type: "string", enum: ["full", "drawings", "firstpage"], default: "full" },
+        pages: { type: "string", description: `받을 쪽 범위 (선택). 예: "1-5,10". 한 번에 최대 ${MAX_PAGES}쪽` },
+      },
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  {
     name: "ops_raw",
     title: "OPS 원시 조회 (고급)",
     description:
@@ -207,7 +226,7 @@ export const TOOLS = [
 
 const RAW_ALLOWED = /^(published-data|family|number-service|legal|register|classification)\//;
 
-export async function callTool(ops, name, a = {}) {
+export async function callTool(ops, name, a = {}, ctx = {}) {
   switch (name) {
     case "ops_search": {
       const q = buildCql(a);
@@ -319,6 +338,41 @@ export async function callTool(ops, name, a = {}) {
         date: d.date?.$,
       }));
       return { input: a.number, results: ids };
+    }
+
+    case "ops_pdf": {
+      const n = parseNumber(a.number);
+      const kind = KINDS[a.kind] ? a.kind : "full";
+      let inq;
+      try {
+        inq = await imageInquiry(ops, refPath(n));
+      } catch (err) {
+        if (err.status !== 404) throw err;
+        return { number: a.number, available: false, note: "OPS에 이 문헌의 원문 이미지가 없습니다. ops_family로 다른 국가 패밀리 문헌을 찾아 다시 시도하세요." };
+      }
+      const inst = inq.instances.find((i) => i.desc === KINDS[kind]);
+      const available = inq.instances.map((i) => ({ kind: Object.keys(KINDS).find((k) => KINDS[k] === i.desc) || i.desc, pages: i.pages }));
+      if (!inst || !inq.docdb) {
+        return { number: a.number, available: false, kindsAvailable: available, note: `이 문헌에는 ${kind} 이미지가 없습니다.` };
+      }
+      const pageList = parsePages(a.pages, inst.pages);
+      if (pageList.length > MAX_PAGES) {
+        throw new OpsError(`한 번에 ${MAX_PAGES}쪽까지만 받을 수 있습니다 (요청 ${pageList.length}쪽). pages로 나눠 받으세요.`, 400, "TOO_MANY_PAGES");
+      }
+      if (!ctx.origin) throw new OpsError("서버 주소를 알 수 없어 링크를 만들 수 없습니다.", 500, "NO_ORIGIN");
+      const pages = a.pages ? String(a.pages).replace(/\s+/g, "") : "";
+      const link = await signedPdfUrl(ctx.origin, ctx.env || {}, { docdb: inq.docdb, kind, pages });
+      return {
+        number: inq.docdb.replace(/\./g, ""),
+        kind,
+        totalPages: inst.pages,
+        pagesRequested: pageList.length,
+        sections: inst.sections,
+        kindsAvailable: available,
+        download_url: link.url,
+        expiresAt: link.expiresAt,
+        note: "링크를 브라우저에서 열면 PDF가 열립니다. 쪽이 많으면 만드는 데 수십 초 걸릴 수 있습니다. 이 링크는 이 문헌 전용이며 만료 전까지 누구나 열 수 있으니 공유에 주의하세요.",
+      };
     }
 
     case "ops_raw": {

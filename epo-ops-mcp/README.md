@@ -3,7 +3,7 @@
 EPO Open Patent Services(OPS) v3.2로 전 세계 특허문헌(EP·WO·US·JP·CN·KR 등)을 검색·조회하는 **원격 MCP 서버**입니다.
 Claude의 커스텀 커넥터로 등록해 선행기술조사에서 Espacenet·일본 문헌 검색에 씁니다.
 
-- 의존성 없음(순수 JavaScript). 같은 코드가 Cloudflare Workers와 Node 18+(Docker 포함)에서 돌아갑니다.
+- 의존성은 PDF 병합용 `pdf-lib` 하나(순수 JavaScript). 같은 코드가 Cloudflare Workers와 Node 18+(Docker 포함)에서 돌아갑니다.
 - MCP Streamable HTTP(무상태, JSON 응답). 주소: `/mcp/<접속토큰>`
 - OPS 키는 환경변수로만 받습니다. 코드나 채팅에 넣지 마세요.
 
@@ -16,6 +16,7 @@ Claude의 커스텀 커넥터로 등록해 선행기술조사에서 Espacenet·�
 | `ops_fulltext` | 청구항 또는 상세한 설명 본문 (EP·WO 등 일부 국가만. JP·US·KR 본문은 OPS에 대개 없음) |
 | `ops_family` | INPADOC 패밀리 구성원(국가별 공개번호·공개일·출원번호) |
 | `ops_convert_number` | 번호 형식 변환(original ↔ docdb ↔ epodoc). 일본 번호 정규화에 유용 |
+| `ops_pdf` | 공보 원문(스캔 이미지) PDF 내려받기 링크. 전문/도면/첫 쪽, 일부 쪽만도 가능. 구간별 시작 쪽(설명·청구항·도면·조사보고서) 표시 |
 | `ops_raw` | 기타 OPS 읽기 요청(법적상태 `legal/`, `equivalents` 등) |
 | `ops_status` | 키 설정·토큰 발급 여부, 제한 상태(throttling), 주간 사용량 |
 
@@ -34,6 +35,13 @@ ops_search {
 - `published_before`는 해당일 **미포함**(기준일 이전), `published_on_or_before`는 당일 포함입니다.
 - OPS의 `pd`는 문헌의 최초 공개일 기준입니다. 보고서에 쓸 공개일은 `ops_biblio`로 실제 문헌에서 다시 확인하세요.
 - 일본 문헌도 영문 초록(PAJ 등)이 색인되어 있어 영문 키워드로 검색됩니다.
+
+## 공보 PDF (`ops_pdf`)
+
+- OPS는 공보 원문을 한 쪽씩만 줍니다. `ops_pdf`가 만든 `download_url`을 열면 서버가 쪽들을 받아 한 PDF로 합쳐 돌려줍니다(최대 150쪽, 넘으면 `pages`로 나눠 받기).
+- 링크는 문헌·종류·쪽 범위별로 서명되어 있고 7일 뒤 만료됩니다. 접속 토큰은 링크에 들어가지 않습니다. 서명 키는 `MCP_ACCESS_TOKEN`(없으면 `OPS_CONSUMER_SECRET`)이라, 이 값을 바꾸면 이전 링크는 모두 무효가 됩니다.
+- 스캔 이미지라 PDF 안의 글자는 검색되지 않습니다. 텍스트가 필요하면 `ops_fulltext`(EP·WO 등)를 쓰세요.
+- 쪽마다 OPS 사용량이 듭니다(보통 한 쪽 수십~수백 KB).
 
 ## 내장 처리
 

@@ -2,11 +2,12 @@
 // Request/Response API so the same code runs on Cloudflare Workers and Node.
 import { OpsClient } from "./ops.js";
 import { TOOLS, callTool } from "./tools.js";
+import { handlePdfDownload } from "./pdf.js";
 
-const SERVER_INFO = { name: "epo-ops-mcp", title: "EPO OPS 특허검색", version: "0.1.0" };
+const SERVER_INFO = { name: "epo-ops-mcp", title: "EPO OPS 특허검색", version: "0.2.0" };
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS =
-  "EPO Open Patent Services(OPS)로 전 세계 특허문헌을 검색·조회합니다. 순서 예: ops_search(기준일은 published_before) → ops_biblio(서지·초록) → ops_family(패밀리 묶기·EP/WO 대응문헌) → ops_fulltext(EP/WO 청구항·설명). " +
+  "EPO Open Patent Services(OPS)로 전 세계 특허문헌을 검색·조회합니다. 순서 예: ops_search(기준일은 published_before) → ops_biblio(서지·초록) → ops_family(패밀리 묶기·EP/WO 대응문헌) → ops_fulltext(EP/WO 청구항·설명) → ops_pdf(공보 원문 PDF 링크). " +
   "무료 사용량은 주당 4GB이므로 with_biblio 검색은 필요한 범위만 요청하세요.";
 
 let cachedClient = null;
@@ -32,7 +33,7 @@ function authorised(request, url, env) {
   return { ok: false };
 }
 
-async function handleRpc(msg, env) {
+async function handleRpc(msg, env, origin) {
   const { id, method, params } = msg || {};
   const isNotification = id === undefined || id === null;
   const reply = (result) => (isNotification ? null : { jsonrpc: "2.0", id, result });
@@ -59,7 +60,7 @@ async function handleRpc(msg, env) {
       if (!TOOLS.some((t) => t.name === name)) return fail(-32602, `Unknown tool: ${name}`);
       const ops = clientFor(env);
       try {
-        const result = await callTool(ops, name, params?.arguments || {});
+        const result = await callTool(ops, name, params?.arguments || {}, { origin, env });
         const usage = ops.usageSummary();
         const payload = Object.keys(usage).length ? { ...result, _opsUsage: usage } : result;
         return reply({ content: [{ type: "text", text: JSON.stringify(payload, null, 1) }], structuredContent: payload });
@@ -86,6 +87,9 @@ export async function handleRequest(request, env = {}) {
   if (url.pathname === "/" || url.pathname === "/health") {
     return json({ ok: true, server: SERVER_INFO, opsCredentialsConfigured: Boolean(env.OPS_CONSUMER_KEY && env.OPS_CONSUMER_SECRET) });
   }
+  if (url.pathname.startsWith("/pdf/") && (request.method === "GET" || request.method === "HEAD")) {
+    return handlePdfDownload(url, env, clientFor(env));
+  }
   if (!url.pathname.startsWith("/mcp")) return json({ error: "not found" }, 404);
 
   const auth = authorised(request, url, env);
@@ -106,9 +110,9 @@ export async function handleRequest(request, env = {}) {
   }
 
   if (Array.isArray(body)) {
-    const results = (await Promise.all(body.map((m) => handleRpc(m, env)))).filter(Boolean);
+    const results = (await Promise.all(body.map((m) => handleRpc(m, env, url.origin)))).filter(Boolean);
     return results.length ? json(results) : new Response(null, { status: 202 });
   }
-  const result = await handleRpc(body, env);
+  const result = await handleRpc(body, env, url.origin);
   return result ? json(result) : new Response(null, { status: 202 });
 }
