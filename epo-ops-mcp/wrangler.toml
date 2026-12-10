@@ -1,6 +1,7 @@
 name = "epo-ops-mcp"
 main = "src/worker.js"
 compatibility_date = "2025-11-01"
+workers_dev = true
 
 # Secrets (set with `npx wrangler secret put <NAME>`, never commit them):
 #   OPS_CONSUMER_KEY     - EPO OPS consumer key

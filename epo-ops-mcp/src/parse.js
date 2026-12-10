@@ -104,8 +104,12 @@ function ipcCodes(bd) {
   return [
     ...new Set(
       arr(bd?.["classifications-ipcr"]?.["classification-ipcr"])
-        .map((c) => (txt(c.text) || "").replace(/\s+/g, " ").trim())
-        .map((s) => s.split(" ").slice(0, 2).join(" "))
+        .map((c) => {
+          // OPS text is fixed-width, e.g. "A61B   5/    02            A I" or "H01M  50/409  20210101AFI...".
+          const t = (txt(c.text) || "").trim();
+          const m = t.match(/^([A-H]\d{2}[A-Z])\s*(\d+)\s*\/\s*(\d+)/);
+          return m ? `${m[1]} ${m[2]}/${m[3]}` : t.split(/\s+/)[0];
+        })
         .filter(Boolean)
     ),
   ];
