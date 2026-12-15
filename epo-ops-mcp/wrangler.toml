@@ -7,3 +7,14 @@ workers_dev = true
 #   OPS_CONSUMER_KEY     - EPO OPS consumer key
 #   OPS_CONSUMER_SECRET  - EPO OPS consumer secret
 #   MCP_ACCESS_TOKEN     - long random string; the connector URL becomes https://<worker>/mcp/<MCP_ACCESS_TOKEN>
+
+# Per-key request limit shared across instances: 120 requests a minute per key (or per IP for the server key),
+# counted per Cloudflare location. namespace_id tells this limit apart inside the account
+# (kipris-plus-mcp uses 1001). Needs wrangler 4.36.0 or later.
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1002"
+
+  [ratelimits.simple]
+  limit = 120
+  period = 60
