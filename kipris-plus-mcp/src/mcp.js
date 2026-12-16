@@ -99,7 +99,7 @@ async function rateLimited(env, id) {
       // binding misconfigured: fall back to the local limit
     }
   }
-  const perMin = Number(env.RATE_LIMIT_PER_MIN ?? 60);
+  const perMin = Number(env.RATE_LIMIT_PER_MIN ?? 120);
   if (!(perMin > 0)) return false;
   const now = Date.now();
   const b = buckets.get(id);

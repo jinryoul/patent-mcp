@@ -130,12 +130,12 @@ Worker의 Settings > Variables and Secrets에 일반 변수(Text)로 넣습니�
 | 변수 | 기본값 | 뜻 |
 |---|---|---|
 | `USER_KEYS` | `open` | `open`: 본인 키를 보낸 요청은 접속토큰 없이 허용. `token`: 본인 키도 접속토큰이 있어야 허용(아는 사람끼리만). `off`: 본인 키 무시, 서버 키만 사용 |
-| `RATE_LIMIT_PER_MIN` | `60` | 키(서버 키는 접속 IP)별 분당 요청 수. `0`이면 끔. Cloudflare 인스턴스마다 따로 세므로 대략적인 제한입니다 |
+| `RATE_LIMIT_PER_MIN` | `120` | 키(서버 키는 접속 IP)별 분당 요청 수. `0`이면 끔. Cloudflare 인스턴스마다 따로 세므로 대략적인 제한입니다 |
 
 - 본인 키가 없는 요청은 `MCP_ACCESS_TOKEN`이 맞아야 서버 키(`KIPRIS_API_KEY`)를 씁니다. 서버 키를 남에게 쓰게 하고 싶지 않으면 `KIPRIS_API_KEY`를 아예 넣지 않아도 됩니다(그러면 본인 키 요청만 동작).
 - `MCP_ACCESS_TOKEN`을 넣지 않으면 누구나 서버 키를 쓸 수 있으니, 서버 키를 넣었다면 토큰도 꼭 넣으세요.
 - 요청 본문은 256KB, 한 번에 20개 요청까지 받습니다. 오류 메시지에서 키는 `***`로 가립니다.
-- 전체 인스턴스에 걸친 정확한 제한이 필요하면 Workers Rate Limiting 바인딩을 `RATE_LIMITER` 이름으로 추가하세요(`wrangler.toml` 주석 참고).
+- 인스턴스 공통 제한은 `wrangler.toml`의 Workers Rate Limiting 바인딩(`RATE_LIMITER`)으로 켜져 있습니다. 키(서버 키는 접속 IP)마다 분당 120회이며, Cloudflare 위치(지역)별로 집계됩니다. 한도를 바꾸려면 `[ratelimits.simple]`의 `limit`과 `RATE_LIMIT_PER_MIN`을 함께 고쳐 다시 배포합니다.
 
 ## 3. Claude에 커스텀 커넥터로 등록 (운영자 본인, 서버 키 사용)
 

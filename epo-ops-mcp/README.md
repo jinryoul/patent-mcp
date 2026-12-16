@@ -60,7 +60,7 @@ ops_search {
 
 - 키 없이 접속하면 `MCP_ACCESS_TOKEN`이 맞을 때만 서버 키(`OPS_CONSUMER_KEY`/`SECRET`)를 씁니다.
 - `USER_KEYS`: `open`(기본, 본인 키는 토큰 불필요) | `token`(본인 키도 토큰 필요) | `off`(본인 키 무시)
-- `RATE_LIMIT_PER_MIN`: 키(또는 IP)당 분당 요청 수, 기본 60. 전역 제한은 Workers Rate Limiting 바인딩 `RATE_LIMITER`.
+- `RATE_LIMIT_PER_MIN`: 키(또는 IP)당 분당 요청 수, 기본 120(인스턴스별). 인스턴스 공통 제한은 `wrangler.toml`의 Workers Rate Limiting 바인딩 `RATE_LIMITER`로 켜져 있으며(분당 120회, Cloudflare 위치별 집계), 한도를 바꾸려면 두 값을 함께 고쳐 다시 배포합니다.
 
 ## 내장 처리
 
