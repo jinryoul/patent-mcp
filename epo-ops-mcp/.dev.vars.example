@@ -1,3 +1,5 @@
 OPS_CONSUMER_KEY=여기에_컨슈머_키
 OPS_CONSUMER_SECRET=여기에_컨슈머_시크릿
 MCP_ACCESS_TOKEN=길고_무작위인_문자열
+# 선택: ops_pdf 링크 서명 키. 넣어 두면 MCP_ACCESS_TOKEN을 바꿔도 이전 링크가 유지됩니다.
+PDF_SIGNING_KEY=또_다른_길고_무작위인_문자열

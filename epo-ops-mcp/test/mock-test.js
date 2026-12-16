@@ -449,6 +449,25 @@ try {
     assert.equal(resolveAccess(...req("/mcp", own), { MCP_ACCESS_TOKEN: "t", USER_KEYS: "off" }).ok, false);
     assert.equal(resolveAccess(...req("/mcp"), {}).source, "server");
   });
+  await t("pdf: PDF_SIGNING_KEY keeps links valid when the access token is rotated", async () => {
+    const { signingKey, signedPdfUrl } = await import("../src/pdf.js");
+    assert.equal(signingKey({ PDF_SIGNING_KEY: "s", MCP_ACCESS_TOKEN: "t", OPS_CONSUMER_SECRET: "c" }), "s");
+    assert.equal(signingKey({ MCP_ACCESS_TOKEN: "t", OPS_CONSUMER_SECRET: "c" }), "t");
+    assert.equal(signingKey({ OPS_CONSUMER_SECRET: "c" }), "c");
+    const realNow = Date.now;
+    Date.now = () => 1_800_000_000_000; // same expiry for both links
+    try {
+      const doc = { docdb: "EP.3500000.A1", kind: "full" };
+      const before = await signedPdfUrl("https://x", { PDF_SIGNING_KEY: "sign-key", MCP_ACCESS_TOKEN: "old-token" }, doc);
+      const after = await signedPdfUrl("https://x", { PDF_SIGNING_KEY: "sign-key", MCP_ACCESS_TOKEN: "new-token" }, doc);
+      assert.equal(before.url, after.url);
+      const legacyOld = await signedPdfUrl("https://x", { MCP_ACCESS_TOKEN: "old-token" }, doc);
+      const legacyNew = await signedPdfUrl("https://x", { MCP_ACCESS_TOKEN: "new-token" }, doc);
+      assert.notEqual(legacyOld.url, legacyNew.url);
+    } finally {
+      Date.now = realNow;
+    }
+  });
   await t("raw: path allow-list", async () => {
     const r = await call("ops_raw", { path: "auth/accesstoken" });
     assert.equal(r.isError, true);
