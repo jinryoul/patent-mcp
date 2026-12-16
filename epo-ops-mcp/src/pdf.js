@@ -61,8 +61,10 @@ async function hmac(key, msg) {
   return toHex(await crypto.subtle.sign("HMAC", k, enc.encode(msg))).slice(0, 32);
 }
 
+// PDF_SIGNING_KEY keeps link signing separate from the access token, so the token can be rotated
+// without breaking links already handed out. Unset, it falls back to the earlier behaviour.
 export function signingKey(env) {
-  return env.MCP_ACCESS_TOKEN || env.OPS_CONSUMER_SECRET || "";
+  return env.PDF_SIGNING_KEY || env.MCP_ACCESS_TOKEN || env.OPS_CONSUMER_SECRET || "";
 }
 
 const payload = (docdb, kind, pages, exp, c) => `pdf|${docdb}|${kind}|${pages || ""}|${exp}|${c || ""}`;
@@ -99,7 +101,7 @@ async function openCreds(secret, sealed) {
 
 export async function signedPdfUrl(origin, env, { docdb, kind, pages, creds }) {
   const key = signingKey(env);
-  if (!key) throw new OpsError("내려받기 주소를 만들 서명 키가 없습니다 (MCP_ACCESS_TOKEN 설정 필요).", 500, "NO_SIGNING_KEY");
+  if (!key) throw new OpsError("내려받기 주소를 만들 서명 키가 없습니다 (PDF_SIGNING_KEY 또는 MCP_ACCESS_TOKEN 설정 필요).", 500, "NO_SIGNING_KEY");
   const exp = Math.floor(Date.now() / 1000) + LINK_TTL_SECONDS;
   const c = creds ? await sealCreds(key, creds) : "";
   const sig = await hmac(key, payload(docdb, kind, pages, exp, c));

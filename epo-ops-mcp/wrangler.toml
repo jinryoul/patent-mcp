@@ -7,3 +7,5 @@ workers_dev = true
 #   OPS_CONSUMER_KEY     - EPO OPS consumer key
 #   OPS_CONSUMER_SECRET  - EPO OPS consumer secret
 #   MCP_ACCESS_TOKEN     - long random string; the connector URL becomes https://<worker>/mcp/<MCP_ACCESS_TOKEN>
+#   PDF_SIGNING_KEY      - optional long random string that signs ops_pdf links; set it so that rotating
+#                          MCP_ACCESS_TOKEN does not invalidate links already handed out
